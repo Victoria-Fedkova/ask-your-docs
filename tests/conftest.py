@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app.config import Settings
+from app.main import create_app
 from app.llm import OfflineProvider
 from app.rag import RagService
 from app.store import VectorStore
@@ -37,6 +38,7 @@ def service(tmp_path):
 
 
 @pytest.fixture
-def client(service, monkeypatch):
-    monkeypatch.setattr(main, "_service", service)
-    return TestClient(main.app)
+def client(service):
+    app = create_app(Settings(_env_file=None), provider=service.provider, store=service.store)
+    app.state.service = service
+    return TestClient(app)

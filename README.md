@@ -32,7 +32,7 @@ git clone <this-repo> && cd ask-your-docs
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # add your OPENAI_API_KEY
-uvicorn app.main:app --reload
+uvicorn app.main:create_app --factory --reload
 ```
 
 Open http://localhost:8000. Without `OPENAI_API_KEY` the app still runs: it uses a local

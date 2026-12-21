@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app.main import create_app
 from app.config import Settings
 from app.demo import DemoSessions, LimitExceeded
 from app.llm import OfflineProvider
@@ -23,11 +23,13 @@ def settings():
 
 
 @pytest.fixture
-def demo_client(settings, monkeypatch):
-    demo = DemoSessions(OfflineProvider(), settings)
-    monkeypatch.setattr(main, "get_settings", lambda: settings)
-    monkeypatch.setattr(main, "_demo", demo)
-    return TestClient(main.app)
+def demo_app(settings):
+    return create_app(settings, provider=OfflineProvider())
+
+
+@pytest.fixture
+def demo_client(demo_app):
+    return TestClient(demo_app)
 
 
 def test_new_session_has_sample_document(settings):
@@ -66,7 +68,7 @@ def test_daily_cap(settings):
         demo.check_question("y")
 
 
-def test_api_demo_flow(demo_client):
+def test_api_demo_flow(demo_app, demo_client):
     h = demo_client.get("/api/health").json()
     assert h["demo"] is True and h["limits"]["documents"] == 1
     assert demo_client.get("/api/documents").json()[0]["source"] == "sample-handbook.md"
@@ -77,7 +79,7 @@ def test_api_demo_flow(demo_client):
     assert r.status_code == 429  # over the document limit
 
     # a second visitor (no cookie) does not see the first visitor's file
-    other = TestClient(main.app)
+    other = TestClient(demo_app)
     assert [d["source"] for d in other.get("/api/documents").json()] == ["sample-handbook.md"]
 
     assert demo_client.post("/api/ask", json={"question": "Where is parking?"}).status_code == 200
@@ -100,11 +102,8 @@ class BrokenProvider(OfflineProvider):
         raise APIConnectionError(request=httpx.Request("POST", "https://api.openai.com"))
 
 
-def test_service_stays_up_when_ai_provider_fails(settings, monkeypatch):
-    demo = DemoSessions(BrokenProvider(), settings)
-    monkeypatch.setattr(main, "get_settings", lambda: settings)
-    monkeypatch.setattr(main, "_demo", demo)
-    client = TestClient(main.app)
+def test_service_stays_up_when_ai_provider_fails(settings):
+    client = TestClient(create_app(settings, provider=BrokenProvider()))
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/documents").json() == []  # sample could not be indexed, but no crash
     r = client.post("/api/documents/upload", files={"file": ("a.txt", b"hello there", "text/plain")})
