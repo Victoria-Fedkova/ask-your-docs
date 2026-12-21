@@ -5,7 +5,7 @@ from app.main import create_app
 from app.config import Settings
 from app.demo import DemoSessions, LimitExceeded
 from app.llm import OfflineProvider
-from app.loaders import LoaderError, assert_public_host
+from app.loaders import LoaderError, resolve_public_host
 
 
 class Clock:
@@ -90,7 +90,7 @@ def test_api_demo_flow(demo_app, demo_client):
 def test_private_addresses_are_refused():
     for host in ["127.0.0.1", "localhost", "10.0.0.5", "169.254.169.254"]:
         with pytest.raises(LoaderError):
-            assert_public_host(host)
+            resolve_public_host(host)
 
 
 class BrokenProvider(OfflineProvider):

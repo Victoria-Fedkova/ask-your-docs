@@ -55,39 +55,59 @@ def html_to_text(html: str) -> str:
 MAX_URL_BYTES = 5 * 1024 * 1024
 
 
-def assert_public_host(host: str) -> None:
-    """Refuse URLs that point at this server's own network (SSRF protection)."""
+def resolve_public_host(host: str) -> str:
+    """Resolve `host` and return an address to connect to, refusing private networks (SSRF).
+
+    The caller must connect to the returned address rather than resolve the name again:
+    a second lookup could return a different, internal address (DNS rebinding).
+    """
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror as exc:
         raise LoaderError(f"Could not resolve {host}") from exc
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0]).is_global:
+    addresses = [str(info[4][0]) for info in infos]
+    for address in addresses:
+        if not ipaddress.ip_address(address).is_global:
             raise LoaderError("URLs pointing to private or local addresses are not allowed")
+    return addresses[0]
+
+
+def _fetch(client: httpx.Client, url: str) -> tuple[bytes, str, str] | str:
+    """GET one URL pinned to its checked address. Returns (body, content type, encoding),
+    or the next URL when the response is a redirect."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise LoaderError("URL must start with http:// or https://")
+    address = resolve_public_host(parsed.hostname)
+    host_header = parsed.hostname + (f":{parsed.port}" if parsed.port else "")
+    pinned = httpx.URL(url).copy_with(host=address)
+    # Connect to the checked IP; Host and TLS SNI still carry the name, so virtual hosts
+    # and certificate checks work as usual.
+    with client.stream("GET", pinned, headers={"Host": host_header},
+                       extensions={"sni_hostname": parsed.hostname}) as resp:
+        if resp.is_redirect and "location" in resp.headers:
+            return urljoin(url, resp.headers["location"])
+        resp.raise_for_status()
+        body = bytearray()
+        for part in resp.iter_bytes():
+            body += part
+            if len(body) > MAX_URL_BYTES:
+                raise LoaderError("Page is larger than 5 MB")
+        return bytes(body), resp.headers.get("content-type", ""), resp.encoding or "utf-8"
 
 
 def load_url(url: str, client: httpx.Client | None = None) -> list[Page]:
     own = client is None
-    client = client or httpx.Client(timeout=20, headers={"User-Agent": "ask-your-docs/1.0"})
+    # trust_env=False: requests go straight to the pinned address, never via an env proxy.
+    client = client or httpx.Client(timeout=20, trust_env=False, headers={"User-Agent": "ask-your-docs/1.0"})
     try:
         current = url
         for _ in range(5):  # follow redirects by hand so every hop is checked
-            parsed = urlparse(current)
-            if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                raise LoaderError("URL must start with http:// or https://")
-            assert_public_host(parsed.hostname)
-            with client.stream("GET", current) as resp:
-                if resp.is_redirect and "location" in resp.headers:
-                    current = urljoin(current, resp.headers["location"])
-                    continue
-                resp.raise_for_status()
-                body = b""
-                for part in resp.iter_bytes():
-                    body += part
-                    if len(body) > MAX_URL_BYTES:
-                        raise LoaderError("Page is larger than 5 MB")
-                ctype = resp.headers.get("content-type", "")
-                encoding = resp.encoding or "utf-8"
+            result = _fetch(client, current)
+            if isinstance(result, str):
+                current = result
+                continue
+            body, ctype, encoding = result
             break
         else:
             raise LoaderError("Too many redirects")

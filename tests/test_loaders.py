@@ -27,7 +27,7 @@ def test_html_to_text_drops_boilerplate():
 
 @pytest.fixture
 def public_dns(monkeypatch):
-    monkeypatch.setattr("app.loaders.assert_public_host", lambda host: None)
+    monkeypatch.setattr("app.loaders.resolve_public_host", lambda host: "93.184.215.14")
 
 
 def test_load_url_with_mock_transport(public_dns):
@@ -46,7 +46,7 @@ def test_load_url_rejects_non_http():
 
 def test_redirects_are_followed_and_checked(monkeypatch):
     seen = []
-    monkeypatch.setattr("app.loaders.assert_public_host", seen.append)
+    monkeypatch.setattr("app.loaders.resolve_public_host", lambda host: seen.append(host) or "93.184.215.14")
 
     def handler(request):
         if request.url.path == "/old":
@@ -62,3 +62,17 @@ def test_large_pages_are_refused(public_dns):
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=big)))
     with pytest.raises(LoaderError):
         load_url("https://example.com/big", client=client)
+
+
+def test_requests_are_pinned_to_the_checked_address(public_dns):
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, text="ok", headers={"content-type": "text/plain"})
+
+    load_url("https://example.com:8443/page?x=1", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    req = sent[0]
+    assert req.url.host == "93.184.215.14" and req.url.port == 8443 and req.url.query == b"x=1"
+    assert req.headers["host"] == "example.com:8443"
+    assert req.extensions["sni_hostname"] == "example.com"

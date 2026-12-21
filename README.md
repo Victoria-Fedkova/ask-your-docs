@@ -22,7 +22,8 @@ sessions and usage limits.
   similarity score and an excerpt.
 - **Persistent index**: documents survive restarts. Re-uploading a file replaces the old copy.
 - **REST API with OpenAPI docs** at `/docs`, plus a small web UI at `/`.
-- **Safe to expose publicly**: URL fetching blocks private and local addresses (SSRF protection),
+- **Safe to expose publicly**: URL fetching blocks private and local addresses (SSRF protection)
+  and connects to the exact address it checked, so DNS rebinding can't slip past it;
   checks every redirect and caps page size; demo mode isolates visitors and limits spend.
 
 ## Quick start
