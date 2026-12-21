@@ -1,4 +1,5 @@
 """FastAPI app: upload documents, add web pages, ask questions."""
+
 import logging
 import secrets
 from dataclasses import asdict
@@ -33,12 +34,15 @@ class QuestionIn(BaseModel):
 
 # ----- dependencies -----------------------------------------------------------------------
 
+
 def get_app_settings(request: Request) -> Settings:
-    return request.app.state.settings
+    settings: Settings = request.app.state.settings
+    return settings
 
 
 def get_demo(request: Request) -> DemoSessions | None:
-    return request.app.state.demo
+    demo: DemoSessions | None = request.app.state.demo
+    return demo
 
 
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
@@ -55,9 +59,14 @@ def session_id(request: Request, response: Response) -> str:
     request.state.sid = sid
     https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     # SameSite=None lets the demo work inside an iframe on another site; it requires HTTPS.
-    response.set_cookie(SESSION_COOKIE, sid, httponly=True, secure=https,
-                        samesite="none" if https else "lax",
-                        max_age=request.app.state.settings.demo_session_ttl_minutes * 60)
+    response.set_cookie(
+        SESSION_COOKIE,
+        sid,
+        httponly=True,
+        secure=https,
+        samesite="none" if https else "lax",
+        max_age=request.app.state.settings.demo_session_ttl_minutes * 60,
+    )
     return sid
 
 
@@ -99,27 +108,38 @@ def _ingest(svc: RagService, demo: DemoSessions | None, pages: list[Page]) -> di
 
 # ----- app --------------------------------------------------------------------------------
 
-def create_app(settings: Settings | None = None, provider: Provider | None = None,
-               store: VectorStore | None = None) -> FastAPI:
+
+def create_app(
+    settings: Settings | None = None, provider: Provider | None = None, store: VectorStore | None = None
+) -> FastAPI:
     """Build the app. Tests pass their own settings, provider and store; production uses env."""
     settings = settings or get_settings()
     provider = provider or make_provider(settings)
 
-    app = FastAPI(title="Ask Your Docs", version="1.2.0",
-                  description="Chat with your PDFs and web pages. Answers cite their sources.")
+    app = FastAPI(
+        title="Ask Your Docs",
+        version="1.2.0",
+        description="Chat with your PDFs and web pages. Answers cite their sources.",
+    )
     app.state.settings = settings
     if settings.demo_mode:
         app.state.demo, app.state.service = DemoSessions(provider, settings), None
     else:
         app.state.demo = None
-        app.state.service = RagService(provider, store or VectorStore(settings.data_dir),
-                                       settings.chunk_size, settings.chunk_overlap, settings.top_k)
+        app.state.service = RagService(
+            provider,
+            store or VectorStore(settings.data_dir),
+            settings.chunk_size,
+            settings.chunk_overlap,
+            settings.top_k,
+        )
 
     @app.exception_handler(OpenAIError)
     def ai_unavailable(request: Request, exc: OpenAIError) -> JSONResponse:
         log.warning("AI provider error: %s", exc)
-        return JSONResponse(status_code=503,
-                            content={"detail": "The AI service is temporarily unavailable. Please try again later."})
+        return JSONResponse(
+            status_code=503, content={"detail": "The AI service is temporarily unavailable. Please try again later."}
+        )
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -130,13 +150,17 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         """Liveness check. Never calls the AI provider, so the service stays up if it is down."""
         info: dict[str, object] = {"status": "ok", "provider": provider.name, "demo": s.demo_mode}
         if s.demo_mode:
-            info["limits"] = {"documents": s.demo_max_documents, "questions_per_hour": s.demo_questions_per_hour,
-                              "upload_mb": s.demo_max_upload_mb}
+            info["limits"] = {
+                "documents": s.demo_max_documents,
+                "questions_per_hour": s.demo_questions_per_hour,
+                "upload_mb": s.demo_max_upload_mb,
+            }
         return info
 
     @app.post("/api/documents/upload")
-    async def upload(file: Annotated[UploadFile, File()], svc: ServiceDep, demo: DemoDep,
-                     s: SettingsDep) -> dict[str, object]:
+    async def upload(
+        file: Annotated[UploadFile, File()], svc: ServiceDep, demo: DemoDep, s: SettingsDep
+    ) -> dict[str, object]:
         limit_mb = s.demo_max_upload_mb if demo is not None else s.max_upload_mb
         data = await file.read(limit_mb * 1024 * 1024 + 1)
         if len(data) > limit_mb * 1024 * 1024:
@@ -169,14 +193,16 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         return {"removed_chunks": removed}
 
     @app.post("/api/ask")
-    def ask(body: QuestionIn, request: Request, response: Response, svc: ServiceDep, demo: DemoDep,
-            s: SettingsDep) -> dict[str, object]:
+    def ask(
+        body: QuestionIn, request: Request, response: Response, svc: ServiceDep, demo: DemoDep, s: SettingsDep
+    ) -> dict[str, object]:
         if not len(svc.store):
             raise HTTPException(400, "Add a document or URL first")
         if demo is not None:
             try:
-                demo.check_question("s:" + session_id(request, response),
-                                    "ip:" + client_ip(request, s.trusted_proxy_hops))
+                demo.check_question(
+                    "s:" + session_id(request, response), "ip:" + client_ip(request, s.trusted_proxy_hops)
+                )
             except LimitExceeded as exc:
                 raise _limit(exc) from exc
         return asdict(svc.ask(body.question))

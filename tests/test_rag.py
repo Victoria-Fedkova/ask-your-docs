@@ -44,8 +44,10 @@ def test_openai_provider_with_fake_client():
         calls["chat"] = messages
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=" It is 42 [1]. "))])
 
-    fake = SimpleNamespace(embeddings=SimpleNamespace(create=create_embeddings),
-                           chat=SimpleNamespace(completions=SimpleNamespace(create=create_chat)))
+    fake = SimpleNamespace(
+        embeddings=SimpleNamespace(create=create_embeddings),
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create_chat)),
+    )
     p = OpenAIProvider("key", "chat-m", "embed-m", client=fake)
     vecs = p.embed(["a", "b"])
     assert np.allclose(vecs, [[0.6, 0.8], [0.6, 0.8]]) and calls["embed_model"] == "embed-m"

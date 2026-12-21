@@ -4,11 +4,15 @@
 it uses hashed bag-of-words vectors and returns the best matching passages, which is
 enough to try the app and to run the test suite without network access.
 """
+
 import hashlib
 import re
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from .config import Settings
 
 SYSTEM_PROMPT = (
     "You answer questions using only the numbered context passages provided. "
@@ -32,23 +36,25 @@ def build_prompt(question: str, contexts: list[str]) -> str:
 
 def _normalize(vectors: np.ndarray) -> np.ndarray:
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-    return vectors / np.where(norms == 0, 1, norms)
+    normalized: np.ndarray = vectors / np.where(norms == 0, 1, norms)
+    return normalized
 
 
 class OpenAIProvider:
     name = "openai"
 
-    def __init__(self, api_key: str, chat_model: str, embedding_model: str, client=None):
+    def __init__(self, api_key: str, chat_model: str, embedding_model: str, client: Any = None):
+        """`client` defaults to the OpenAI SDK; tests pass a fake with the same shape."""
         from openai import OpenAI
 
-        self.client = client or OpenAI(api_key=api_key)
+        self.client: Any = client or OpenAI(api_key=api_key)
         self.chat_model = chat_model
         self.embedding_model = embedding_model
 
     def embed(self, texts: list[str]) -> np.ndarray:
-        vectors = []
+        vectors: list[list[float]] = []
         for i in range(0, len(texts), 96):  # stay well under request limits
-            resp = self.client.embeddings.create(model=self.embedding_model, input=texts[i:i + 96])
+            resp = self.client.embeddings.create(model=self.embedding_model, input=texts[i : i + 96])
             vectors.extend(d.embedding for d in resp.data)
         return _normalize(np.array(vectors, dtype=np.float32))
 
@@ -61,7 +67,7 @@ class OpenAIProvider:
                 {"role": "user", "content": build_prompt(question, contexts)},
             ],
         )
-        return resp.choices[0].message.content.strip()
+        return (resp.choices[0].message.content or "").strip()
 
 
 _TOKEN = re.compile(r"[a-zA-Z0-9]{2,}")
@@ -87,7 +93,7 @@ class OfflineProvider:
         return f"(Offline demo mode: set OPENAI_API_KEY for generated answers.) Most relevant passage [1]: {snippet}"
 
 
-def make_provider(settings) -> Provider:
+def make_provider(settings: "Settings") -> Provider:
     if settings.openai_api_key:
         return OpenAIProvider(settings.openai_api_key, settings.chat_model, settings.embedding_model)
     return OfflineProvider()

@@ -1,4 +1,5 @@
 """Split text into overlapping chunks, preferring paragraph and sentence breaks."""
+
 import re
 from dataclasses import dataclass
 
@@ -39,5 +40,4 @@ def split_text(text: str, size: int, overlap: int) -> list[str]:
 
 
 def chunk_pages(pages: list[Page], size: int, overlap: int) -> list[Chunk]:
-    return [Chunk(text=t, source=p.source, page=p.page)
-            for p in pages for t in split_text(p.text, size, overlap)]
+    return [Chunk(text=t, source=p.source, page=p.page) for p in pages for t in split_text(p.text, size, overlap)]

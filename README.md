@@ -1,5 +1,9 @@
 # Ask Your Docs
 
+[![tests](https://github.com/Victoria-Fedkova/ask-your-docs/actions/workflows/tests.yml/badge.svg)](https://github.com/Victoria-Fedkova/ask-your-docs/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+
 Chat with your PDFs and web pages. Upload a document or paste a URL, ask a question in plain
 English, and get a short answer that cites the exact passages (and PDF pages) it came from.
 
@@ -31,7 +35,7 @@ sessions and usage limits.
 ```bash
 git clone <this-repo> && cd ask-your-docs
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e .
 cp .env.example .env          # add your OPENAI_API_KEY
 uvicorn app.main:create_app --factory --reload
 ```
@@ -145,14 +149,16 @@ All settings come from environment variables or `.env`:
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
-pytest
+pip install -e ".[dev]"
+pytest            # 37 tests, no network or API key needed
+ruff check . && ruff format --check .
+mypy              # strict mode
 ```
 
-31 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), SSRF protection,
-retrieval, persistence, demo sessions and rate limits, the OpenAI provider (with a fake client,
-so no key or network is needed) and the API end to end.
-CI runs them on every push via GitHub Actions.
+The tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), SSRF protection
+(including address pinning against DNS rebinding), retrieval, crash-safe persistence, demo
+sessions and rate limits, client IP handling behind proxies, the OpenAI provider (with a fake
+client) and the API end to end. CI runs lint, strict type checks and tests on Python 3.11–3.13.
 
 ## License
 

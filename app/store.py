@@ -3,6 +3,7 @@
 Good for thousands of chunks. For millions, swap in pgvector, Qdrant or Chroma behind
 the same `add` / `search` interface.
 """
+
 import json
 import os
 import tempfile
@@ -91,8 +92,10 @@ class VectorStore:
             chunks = [Chunk(**c) for c in json.loads(meta.read_text())]
             vectors = np.load(vec)
             if len(chunks) != len(vectors):
-                raise ValueError(f"Index in {self.data_dir} is inconsistent: "
-                                 f"{len(chunks)} chunks, {len(vectors)} vectors. Re-ingest the documents.")
+                raise ValueError(
+                    f"Index in {self.data_dir} is inconsistent: "
+                    f"{len(chunks)} chunks, {len(vectors)} vectors. Re-ingest the documents."
+                )
             self.chunks, self.vectors = chunks, vectors
 
 

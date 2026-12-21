@@ -1,4 +1,5 @@
 """Turn uploaded files and web pages into plain text pages."""
+
 import ipaddress
 import socket
 from dataclasses import dataclass
@@ -83,8 +84,9 @@ def _fetch(client: httpx.Client, url: str) -> tuple[bytes, str, str] | str:
     pinned = httpx.URL(url).copy_with(host=address)
     # Connect to the checked IP; Host and TLS SNI still carry the name, so virtual hosts
     # and certificate checks work as usual.
-    with client.stream("GET", pinned, headers={"Host": host_header},
-                       extensions={"sni_hostname": parsed.hostname}) as resp:
+    with client.stream(
+        "GET", pinned, headers={"Host": host_header}, extensions={"sni_hostname": parsed.hostname}
+    ) as resp:
         if resp.is_redirect and "location" in resp.headers:
             return urljoin(url, resp.headers["location"])
         resp.raise_for_status()

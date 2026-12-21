@@ -1,14 +1,17 @@
 """Per-visitor sessions and usage limits for the public demo."""
+
 import logging
 import threading
 import time
 from collections import OrderedDict, defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from .chunking import Chunk, chunk_pages
+from .config import Settings
 from .llm import Provider
 from .loaders import load_upload
 from .rag import RagService
@@ -32,7 +35,7 @@ class _Session:
 class DemoSessions:
     """Keeps one in-memory RagService per browser session and enforces limits."""
 
-    def __init__(self, provider: Provider, settings, clock=time.monotonic):
+    def __init__(self, provider: Provider, settings: Settings, clock: Callable[[], float] = time.monotonic):
         self.provider = provider
         self.s = settings
         self.clock = clock
@@ -67,8 +70,9 @@ class DemoSessions:
                     store.add(list(chunks), vectors.copy())
                 except Exception:  # the AI provider is down: start empty, retry for the next session
                     log.exception("Could not index the sample document")
-                sess = _Session(RagService(self.provider, store, self.s.chunk_size,
-                                           self.s.chunk_overlap, self.s.top_k), now)
+                sess = _Session(
+                    RagService(self.provider, store, self.s.chunk_size, self.s.chunk_overlap, self.s.top_k), now
+                )
                 self._sessions[session_id] = sess
             sess.last_seen = now
             self._sessions.move_to_end(session_id)
@@ -77,8 +81,9 @@ class DemoSessions:
     def check_document_limit(self, service: RagService, source: str) -> None:
         sources = service.store.sources()
         if source not in sources and len(sources) >= self.s.demo_max_documents + 1:  # +1 for the sample
-            raise LimitExceeded(f"The demo holds up to {self.s.demo_max_documents} of your documents. "
-                                "Remove one to add another.")
+            raise LimitExceeded(
+                f"The demo holds up to {self.s.demo_max_documents} of your documents. Remove one to add another."
+            )
 
     def check_question(self, *keys: str) -> None:
         """Count one question against each key (session, IP) and the global daily cap."""
@@ -97,8 +102,9 @@ class DemoSessions:
                 while q and now - q[0] > 3600:
                     q.popleft()
                 if len(q) >= self.s.demo_questions_per_hour:
-                    raise LimitExceeded("You've reached the demo limit of "
-                                        f"{self.s.demo_questions_per_hour} questions per hour.")
+                    raise LimitExceeded(
+                        f"You've reached the demo limit of {self.s.demo_questions_per_hour} questions per hour."
+                    )
             for key in keys:
                 self._questions[key].append(now)
             self._day = (day, self._day[1] + 1)

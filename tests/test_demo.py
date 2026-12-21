@@ -1,11 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.config import Settings
 from app.demo import DemoSessions, LimitExceeded
 from app.llm import OfflineProvider
 from app.loaders import LoaderError, resolve_public_host
+from app.main import create_app
 
 
 class Clock:
@@ -18,8 +18,14 @@ class Clock:
 
 @pytest.fixture
 def settings():
-    return Settings(demo_mode=True, demo_questions_per_hour=2, demo_max_documents=1,
-                    demo_daily_question_cap=100, demo_session_ttl_minutes=10, _env_file=None)
+    return Settings(
+        demo_mode=True,
+        demo_questions_per_hour=2,
+        demo_max_documents=1,
+        demo_daily_question_cap=100,
+        demo_session_ttl_minutes=10,
+        _env_file=None,
+    )
 
 
 @pytest.fixture
@@ -42,6 +48,7 @@ def test_sessions_are_isolated_and_expire(settings):
     clock = Clock()
     demo = DemoSessions(OfflineProvider(), settings, clock=clock)
     from app.loaders import Page
+
     demo.get("a").ingest([Page("secret of a", "a.txt")])
     assert "a.txt" not in demo.get("b").store.sources()
     clock.t = 11 * 60  # past the TTL, untouched sessions are dropped
@@ -97,8 +104,9 @@ class BrokenProvider(OfflineProvider):
     name = "openai"
 
     def embed(self, texts):
-        from openai import APIConnectionError
         import httpx
+        from openai import APIConnectionError
+
         raise APIConnectionError(request=httpx.Request("POST", "https://api.openai.com"))
 
 

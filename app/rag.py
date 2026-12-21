@@ -1,4 +1,5 @@
 """Ingest documents and answer questions over them."""
+
 from dataclasses import dataclass
 
 from .chunking import chunk_pages
@@ -23,8 +24,15 @@ class Answer:
 
 
 class RagService:
-    def __init__(self, provider: Provider, store: VectorStore, chunk_size: int,
-                 chunk_overlap: int, top_k: int, min_score: float = 0.05):
+    def __init__(
+        self,
+        provider: Provider,
+        store: VectorStore,
+        chunk_size: int,
+        chunk_overlap: int,
+        top_k: int,
+        min_score: float = 0.05,
+    ):
         self.provider = provider
         self.store = store
         self.chunk_size = chunk_size
@@ -47,6 +55,8 @@ class RagService:
         if not hits:
             return Answer("I could not find this in the uploaded documents.", [])
         text = self.provider.answer(question, [c.text for c, _ in hits])
-        sources = [Source(n=i, source=c.source, page=c.page, score=round(s, 3),
-                          excerpt=c.text[:240]) for i, (c, s) in enumerate(hits, start=1)]
+        sources = [
+            Source(n=i, source=c.source, page=c.page, score=round(s, 3), excerpt=c.text[:240])
+            for i, (c, s) in enumerate(hits, start=1)
+        ]
         return Answer(text, sources)
