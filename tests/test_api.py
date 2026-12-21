@@ -53,3 +53,24 @@ def test_client_ip_ignores_spoofed_forwarded_for():
     assert client_ip(spoofed, trusted_hops=2) == "203.0.113.7"
     assert client_ip(spoofed, trusted_hops=0) == "10.0.0.1"  # no proxy trusted: socket peer
     assert client_ip(_request(None), trusted_hops=2) == "10.0.0.1"
+
+
+def test_upload_runs_blocking_work_off_the_event_loop(client, monkeypatch):
+    import asyncio
+
+    from app import main
+
+    on_loop = []
+    real = main.load_upload
+
+    def spy(data, name):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:  # no running loop: we are in a worker thread
+            on_loop.append(False)
+        return real(data, name)
+
+    monkeypatch.setattr(main, "load_upload", spy)
+    assert client.post("/api/documents/upload", files={"file": ("a.txt", b"hello", "text/plain")}).status_code == 200
+    assert on_loop == [False]

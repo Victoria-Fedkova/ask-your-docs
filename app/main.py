@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
@@ -140,11 +141,13 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         data = await file.read(limit_mb * 1024 * 1024 + 1)
         if len(data) > limit_mb * 1024 * 1024:
             raise HTTPException(413, f"File is larger than {limit_mb} MB")
+        # PDF parsing and embedding are blocking work: keep them off the event loop so one
+        # large upload doesn't stall every other request.
         try:
-            pages = load_upload(data, file.filename or "upload")
+            pages = await run_in_threadpool(load_upload, data, file.filename or "upload")
         except LoaderError as exc:
             raise HTTPException(400, str(exc)) from exc
-        return _ingest(svc, demo, pages)
+        return await run_in_threadpool(_ingest, svc, demo, pages)
 
     @app.post("/api/documents/url")
     def add_url(body: UrlIn, svc: ServiceDep, demo: DemoDep) -> dict[str, object]:
