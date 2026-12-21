@@ -51,3 +51,19 @@ def test_openai_provider_with_fake_client():
     assert np.allclose(vecs, [[0.6, 0.8], [0.6, 0.8]]) and calls["embed_model"] == "embed-m"
     assert p.answer("q?", ["ctx"]) == "It is 42 [1]."
     assert calls["chat"][1]["content"] == build_prompt("q?", ["ctx"])
+
+
+def test_saves_leave_no_temp_files(service, tmp_path):
+    service.ingest([Page("one", "a.txt")])
+    service.store.remove_source("a.txt")
+    service.ingest([Page("two", "b.txt")])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["chunks.json", "vectors.npy"]
+
+
+def test_inconsistent_index_fails_loudly(service, tmp_path):
+    import pytest
+
+    service.ingest([Page("Persistent fact.", "l.txt")])
+    np.save(tmp_path / "vectors.npy", np.zeros((3, 4), dtype=np.float32))
+    with pytest.raises(ValueError, match="inconsistent"):
+        VectorStore(tmp_path)
