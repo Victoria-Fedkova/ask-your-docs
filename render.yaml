@@ -1,0 +1,12 @@
+# One-click deploy on Render (free plan). OPENAI_API_KEY is asked for in the dashboard.
+services:
+  - type: web
+    name: ask-your-docs
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: OPENAI_API_KEY
+        sync: false

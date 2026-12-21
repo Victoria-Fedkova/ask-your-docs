@@ -1,6 +1,9 @@
 """Turn uploaded files and web pages into plain text pages."""
+import ipaddress
+import socket
 from dataclasses import dataclass
 from io import BytesIO
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -49,24 +52,55 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def load_url(url: str, client: httpx.Client | None = None) -> list[Page]:
-    if not url.startswith(("http://", "https://")):
-        raise LoaderError("URL must start with http:// or https://")
-    own = client is None
-    client = client or httpx.Client(follow_redirects=True, timeout=20,
-                                    headers={"User-Agent": "ask-your-docs/1.0"})
+MAX_URL_BYTES = 5 * 1024 * 1024
+
+
+def assert_public_host(host: str) -> None:
+    """Refuse URLs that point at this server's own network (SSRF protection)."""
     try:
-        resp = client.get(url)
-        resp.raise_for_status()
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror as exc:
+        raise LoaderError(f"Could not resolve {host}") from exc
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0]).is_global:
+            raise LoaderError("URLs pointing to private or local addresses are not allowed")
+
+
+def load_url(url: str, client: httpx.Client | None = None) -> list[Page]:
+    own = client is None
+    client = client or httpx.Client(timeout=20, headers={"User-Agent": "ask-your-docs/1.0"})
+    try:
+        current = url
+        for _ in range(5):  # follow redirects by hand so every hop is checked
+            parsed = urlparse(current)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                raise LoaderError("URL must start with http:// or https://")
+            assert_public_host(parsed.hostname)
+            with client.stream("GET", current) as resp:
+                if resp.is_redirect and "location" in resp.headers:
+                    current = urljoin(current, resp.headers["location"])
+                    continue
+                resp.raise_for_status()
+                body = b""
+                for part in resp.iter_bytes():
+                    body += part
+                    if len(body) > MAX_URL_BYTES:
+                        raise LoaderError("Page is larger than 5 MB")
+                ctype = resp.headers.get("content-type", "")
+                encoding = resp.encoding or "utf-8"
+            break
+        else:
+            raise LoaderError("Too many redirects")
     except httpx.HTTPError as exc:
         raise LoaderError(f"Could not fetch {url}: {exc}") from exc
     finally:
         if own:
             client.close()
-    ctype = resp.headers.get("content-type", "")
     if "pdf" in ctype:
-        return load_pdf(resp.content, url)
-    text = html_to_text(resp.text) if "html" in ctype or "<html" in resp.text[:500].lower() else resp.text
+        return load_pdf(body, url)
+    text = body.decode(encoding, errors="replace")
+    if "html" in ctype or "<html" in text[:500].lower():
+        text = html_to_text(text)
     if not text.strip():
         raise LoaderError(f"No readable text found at {url}")
     return [Page(text=text, source=url)]

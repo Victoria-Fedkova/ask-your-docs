@@ -24,12 +24,14 @@
   .a { background:#f2f4f7; }
   .src { font-size:12px; color:var(--muted); margin-top:6px; }
   .status { font-size:13px; color:var(--muted); min-height:18px; margin-top:6px; }
+  .demo { margin-top:10px; padding:8px 12px; background:#eef4ff; border-radius:8px; font-size:13px; color:#344054; }
   @media (max-width:760px){ .wrap{ grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><h1>Ask Your Docs</h1><p>Upload a PDF or add a web page, then ask questions. Answers cite the passages they come from.</p></header>
+  <header><h1>Ask Your Docs</h1><p>Upload a PDF or add a web page, then ask questions. Answers cite the passages they come from.</p>
+    <p id="demo" class="demo" hidden></p></header>
   <aside>
     <div class="card">
       <h2>Add sources</h2>
@@ -113,6 +115,12 @@ $("askForm").onsubmit = e => { e.preventDefault(); const btn = e.submitter; run(
   } catch (err) { a.textContent = "Error: " + err.message; }
 }); };
 
+api("/api/health").then(h => {
+  if (!h.demo) return;
+  $("demo").hidden = false;
+  $("demo").textContent = `Public demo: a sample handbook is preloaded, so you can ask right away. Your files are private to your browser session and deleted after an hour. Limits: ${h.limits.documents} documents, ${h.limits.upload_mb} MB per file, ${h.limits.questions_per_hour} questions per hour.`;
+  refreshDocs();
+});
 refreshDocs();
 </script>
 </body>

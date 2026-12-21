@@ -4,7 +4,10 @@ Chat with your PDFs and web pages. Upload a document or paste a URL, ask a quest
 English, and get a short answer that cites the exact passages (and PDF pages) it came from.
 
 Built with **Python, FastAPI, OpenAI and a vector search index**. Runs locally or in Docker,
-and works without an API key in an offline demo mode.
+works without an API key in an offline mode, and has a public demo mode with per-visitor
+sessions and usage limits.
+
+**Live demo:** <add Render URL> (free instance: the first load after a quiet period takes about a minute)
 
 ![Screenshot](docs/screenshot.png)
 
@@ -19,6 +22,8 @@ and works without an API key in an offline demo mode.
   similarity score and an excerpt.
 - **Persistent index**: documents survive restarts. Re-uploading a file replaces the old copy.
 - **REST API with OpenAPI docs** at `/docs`, plus a small web UI at `/`.
+- **Safe to expose publicly**: URL fetching blocks private and local addresses (SSRF protection),
+  checks every redirect and caps page size; demo mode isolates visitors and limits spend.
 
 ## Quick start
 
@@ -39,6 +44,29 @@ keyword-hashing embedder and returns the best matching passage instead of a gene
 docker build -t ask-your-docs .
 docker run -p 8000:8000 --env-file .env -v ayd-data:/data ask-your-docs
 ```
+
+### Deploy on Render (free)
+
+The repo includes `render.yaml`. In Render choose **New → Blueprint**, pick this repository and
+paste your `OPENAI_API_KEY` when asked. It deploys the Docker image with `DEMO_MODE=true`.
+
+### Public demo mode
+
+With `DEMO_MODE=true` every browser gets its own temporary, in-memory index (kept for an hour)
+with a sample handbook preloaded, so visitors can ask questions right away and never see each
+other's files. Usage is capped per session and IP, with a global daily cap, so a public link
+can't run up the OpenAI bill:
+
+| Variable | Default |
+|---|---|
+| `DEMO_MAX_DOCUMENTS` | `3` |
+| `DEMO_MAX_UPLOAD_MB` | `5` |
+| `DEMO_QUESTIONS_PER_HOUR` | `20` |
+| `DEMO_DAILY_QUESTION_CAP` | `300` |
+| `DEMO_SESSION_TTL_MINUTES` | `60` |
+
+The session cookie is `SameSite=None; Secure` over HTTPS, so the demo also works embedded in an
+`<iframe>` on another site.
 
 ## API
 
@@ -85,6 +113,7 @@ question ──► llm.embed() ──► top-k cosine search ──────�
 | `app/llm.py` | `OpenAIProvider` (embeddings + chat) and `OfflineProvider` |
 | `app/store.py` | Thread-safe vector store persisted as `chunks.json` + `vectors.npy` |
 | `app/rag.py` | Ingest and question-answering pipeline |
+| `app/demo.py` | Per-visitor sessions and rate limits for the public demo |
 | `app/main.py` | FastAPI routes and the web UI |
 
 The store is intentionally simple and handles thousands of chunks in memory. For larger
@@ -111,8 +140,9 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-22 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), retrieval, persistence,
-the OpenAI provider (with a fake client, so no key or network is needed) and the API end to end.
+30 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), SSRF protection,
+retrieval, persistence, demo sessions and rate limits, the OpenAI provider (with a fake client,
+so no key or network is needed) and the API end to end.
 CI runs them on every push via GitHub Actions.
 
 ## License

@@ -25,7 +25,12 @@ def test_html_to_text_drops_boilerplate():
     assert html_to_text(html) == "Title\nBody text"
 
 
-def test_load_url_with_mock_transport():
+@pytest.fixture
+def public_dns(monkeypatch):
+    monkeypatch.setattr("app.loaders.assert_public_host", lambda host: None)
+
+
+def test_load_url_with_mock_transport(public_dns):
     def handler(request):
         return httpx.Response(200, html="<html><body><p>Refunds take 14 days.</p></body></html>")
 
@@ -37,3 +42,23 @@ def test_load_url_with_mock_transport():
 def test_load_url_rejects_non_http():
     with pytest.raises(LoaderError):
         load_url("file:///etc/passwd")
+
+
+def test_redirects_are_followed_and_checked(monkeypatch):
+    seen = []
+    monkeypatch.setattr("app.loaders.assert_public_host", seen.append)
+
+    def handler(request):
+        if request.url.path == "/old":
+            return httpx.Response(301, headers={"location": "https://docs.example.org/new"})
+        return httpx.Response(200, text="Moved content", headers={"content-type": "text/plain"})
+
+    pages = load_url("https://example.com/old", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert pages[0].text == "Moved content" and seen == ["example.com", "docs.example.org"]
+
+
+def test_large_pages_are_refused(public_dns):
+    big = b"x" * (5 * 1024 * 1024 + 10)
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=big)))
+    with pytest.raises(LoaderError):
+        load_url("https://example.com/big", client=client)

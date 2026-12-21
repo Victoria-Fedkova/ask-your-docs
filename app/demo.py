@@ -1,0 +1,91 @@
+"""Per-visitor sessions and usage limits for the public demo."""
+import threading
+import time
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .chunking import Chunk, chunk_pages
+from .llm import Provider
+from .loaders import load_upload
+from .rag import RagService
+from .store import VectorStore
+
+SAMPLE = Path(__file__).parent / "samples" / "sample-handbook.md"
+
+
+class LimitExceeded(Exception):
+    pass
+
+
+@dataclass
+class _Session:
+    service: RagService
+    last_seen: float = field(default_factory=time.monotonic)
+
+
+class DemoSessions:
+    """Keeps one in-memory RagService per browser session and enforces limits."""
+
+    def __init__(self, provider: Provider, settings, clock=time.monotonic):
+        self.provider = provider
+        self.s = settings
+        self.clock = clock
+        self._sessions: dict[str, _Session] = {}
+        self._questions: dict[str, deque] = defaultdict(deque)
+        self._day = (None, 0)  # (day number, questions asked that day)
+        self._lock = threading.Lock()
+        self._sample: tuple[list[Chunk], np.ndarray] | None = None
+
+    def _sample_index(self) -> tuple[list[Chunk], np.ndarray]:
+        # Embed the sample once and copy it into each new session.
+        if self._sample is None:
+            pages = load_upload(SAMPLE.read_bytes(), SAMPLE.name)
+            chunks = chunk_pages(pages, self.s.chunk_size, self.s.chunk_overlap)
+            self._sample = (chunks, self.provider.embed([c.text for c in chunks]))
+        return self._sample
+
+    def get(self, session_id: str) -> RagService:
+        now = self.clock()
+        with self._lock:
+            ttl = self.s.demo_session_ttl_minutes * 60
+            for sid in [k for k, v in self._sessions.items() if now - v.last_seen > ttl]:
+                del self._sessions[sid]
+            sess = self._sessions.get(session_id)
+            if sess is None:
+                store = VectorStore()
+                chunks, vectors = self._sample_index()
+                store.add(list(chunks), vectors.copy())
+                sess = _Session(RagService(self.provider, store, self.s.chunk_size,
+                                           self.s.chunk_overlap, self.s.top_k), now)
+                self._sessions[session_id] = sess
+            sess.last_seen = now
+            return sess.service
+
+    def check_document_limit(self, service: RagService, source: str) -> None:
+        sources = service.store.sources()
+        if source not in sources and len(sources) >= self.s.demo_max_documents + 1:  # +1 for the sample
+            raise LimitExceeded(f"The demo holds up to {self.s.demo_max_documents} of your documents. "
+                                "Remove one to add another.")
+
+    def check_question(self, *keys: str) -> None:
+        """Count one question against each key (session, IP) and the global daily cap."""
+        now = self.clock()
+        day = int(time.time() // 86400)
+        with self._lock:
+            if self._day[0] != day:
+                self._day = (day, 0)
+            if self._day[1] >= self.s.demo_daily_question_cap:
+                raise LimitExceeded("The demo has reached its daily limit. Please try again tomorrow.")
+            for key in keys:
+                q = self._questions[key]
+                while q and now - q[0] > 3600:
+                    q.popleft()
+                if len(q) >= self.s.demo_questions_per_hour:
+                    raise LimitExceeded("You've reached the demo limit of "
+                                        f"{self.s.demo_questions_per_hour} questions per hour.")
+            for key in keys:
+                self._questions[key].append(now)
+            self._day = (day, self._day[1] + 1)
