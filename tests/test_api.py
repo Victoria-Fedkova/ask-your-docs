@@ -37,3 +37,19 @@ def test_bad_upload_type(client):
 
 def test_index_page_served(client):
     assert "Ask Your Docs" in client.get("/").text
+
+
+def _request(xff: str | None, peer: str = "10.0.0.1"):
+    from starlette.requests import Request
+
+    headers = [(b"x-forwarded-for", xff.encode())] if xff else []
+    return Request({"type": "http", "headers": headers, "client": (peer, 1234)})
+
+
+def test_client_ip_ignores_spoofed_forwarded_for():
+    from app.main import client_ip
+
+    spoofed = _request("1.2.3.4, 203.0.113.7, 10.1.1.1")  # client wrote 1.2.3.4
+    assert client_ip(spoofed, trusted_hops=2) == "203.0.113.7"
+    assert client_ip(spoofed, trusted_hops=0) == "10.0.0.1"  # no proxy trusted: socket peer
+    assert client_ip(_request(None), trusted_hops=2) == "10.0.0.1"

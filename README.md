@@ -65,6 +65,13 @@ can't run up the OpenAI bill:
 | `DEMO_DAILY_QUESTION_CAP` | `300` |
 | `DEMO_SESSION_TTL_MINUTES` | `60` |
 
+| `TRUSTED_PROXY_HOPS` | `0` |
+
+**Client IP behind a proxy.** The per-IP limit only works if the IP can't be faked. The left part
+of `X-Forwarded-For` is whatever the client sent, so the app reads the address that many entries
+from the right, i.e. the one written by the outermost proxy you control. Use `0` when the app is
+reached directly, `1` behind a single nginx, and `3` on Render (set in `render.yaml`).
+
 The session cookie is `SameSite=None; Secure` over HTTPS, so the demo also works embedded in an
 `<iframe>` on another site.
 

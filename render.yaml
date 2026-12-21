@@ -8,5 +8,8 @@ services:
     envVars:
       - key: DEMO_MODE
         value: "true"
+      # Render's edge proxies append to X-Forwarded-For; see README "Client IP behind a proxy".
+      - key: TRUSTED_PROXY_HOPS
+        value: "3"
       - key: OPENAI_API_KEY
         sync: false

@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
     top_k: int = 4
     max_upload_mb: int = 20
+    # How many reverse proxies in front of the app append to X-Forwarded-For. The client IP
+    # is read that many entries from the right; anything further left is client-supplied.
+    # 0 means the app is reached directly and the socket peer address is used.
+    trusted_proxy_hops: int = 0
 
     # Public demo mode: every visitor gets a private, temporary index plus a sample
     # document, and usage is capped so a public link can't run up the OpenAI bill.

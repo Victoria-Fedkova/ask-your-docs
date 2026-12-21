@@ -53,9 +53,17 @@ def session_id(request: Request, response: Response) -> str:
     return sid
 
 
-def client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    return forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "?")
+def client_ip(request: Request, trusted_hops: int) -> str:
+    """The visitor's address, as seen by the outermost proxy we trust.
+
+    The left part of X-Forwarded-For is written by the client and can be anything, so only
+    the entries appended by our own proxies are believed.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if trusted_hops <= 0:
+        return peer
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return hops[-trusted_hops] if len(hops) >= trusted_hops else (hops[0] if hops else peer)
 
 
 def get_service(request: Request, response: Response,
@@ -158,7 +166,7 @@ def ask(body: QuestionIn, request: Request, response: Response,
         raise HTTPException(400, "Add a document or URL first")
     if demo is not None:
         try:
-            demo.check_question("s:" + session_id(request, response), "ip:" + client_ip(request))
+            demo.check_question("s:" + session_id(request, response), "ip:" + client_ip(request, get_settings().trusted_proxy_hops))
         except LimitExceeded as exc:
             raise _limit(exc) from exc
     return asdict(svc.ask(body.question))
