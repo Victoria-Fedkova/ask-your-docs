@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Your Docs</title>
+<style>
+  :root { --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --accent:#2f6fed; --bg:#f7f8fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:var(--bg); }
+  .wrap { max-width:1040px; margin:0 auto; padding:28px 20px; display:grid; grid-template-columns:300px 1fr; gap:20px; }
+  header { grid-column:1/-1; }
+  h1 { margin:0; font-size:22px; } header p { margin:4px 0 0; color:var(--muted); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  input[type=text], textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { margin-top:8px; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  ul { list-style:none; padding:0; margin:8px 0 0; } li { font-size:13px; padding:6px 0; border-top:1px solid var(--line); word-break:break-all; display:flex; justify-content:space-between; gap:8px; }
+  li button { margin:0; padding:2px 8px; background:#eef2f6; color:var(--ink); }
+  #chat { min-height:320px; display:flex; flex-direction:column; gap:12px; }
+  .msg { padding:10px 12px; border-radius:10px; white-space:pre-wrap; }
+  .q { align-self:flex-end; background:var(--accent); color:#fff; max-width:80%; }
+  .a { background:#f2f4f7; }
+  .src { font-size:12px; color:var(--muted); margin-top:6px; }
+  .status { font-size:13px; color:var(--muted); min-height:18px; margin-top:6px; }
+  @media (max-width:760px){ .wrap{ grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Ask Your Docs</h1><p>Upload a PDF or add a web page, then ask questions. Answers cite the passages they come from.</p></header>
+  <aside>
+    <div class="card">
+      <h2>Add sources</h2>
+      <input type="file" id="file" accept=".pdf,.txt,.md">
+      <button id="upload">Upload file</button>
+      <input type="text" id="url" placeholder="https://..." style="margin-top:14px">
+      <button id="addUrl">Add web page</button>
+      <div class="status" id="status"></div>
+      <ul id="docs"></ul>
+    </div>
+  </aside>
+  <main class="card">
+    <h2>Chat</h2>
+    <div id="chat"></div>
+    <form id="askForm" style="margin-top:14px">
+      <textarea id="question" rows="2" placeholder="Ask a question about your documents"></textarea>
+      <button type="submit">Ask</button>
+    </form>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const status = t => $("status").textContent = t;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+
+async function refreshDocs() {
+  const docs = await api("/api/documents");
+  $("docs").replaceChildren(...docs.map(d => {
+    const li = document.createElement("li");
+    li.textContent = `${d.source} (${d.chunks})`;
+    const del = document.createElement("button");
+    del.textContent = "×"; del.title = "Remove";
+    del.onclick = async () => { await api("/api/documents?source=" + encodeURIComponent(d.source), {method:"DELETE"}); refreshDocs(); };
+    li.append(del); return li;
+  }));
+}
+
+async function run(btn, fn) {
+  btn.disabled = true;
+  try { await fn(); } catch (e) { status("Error: " + e.message); } finally { btn.disabled = false; }
+}
+
+$("upload").onclick = () => run($("upload"), async () => {
+  const f = $("file").files[0]; if (!f) return status("Choose a file first");
+  status("Indexing " + f.name + "...");
+  const fd = new FormData(); fd.append("file", f);
+  const r = await api("/api/documents/upload", {method:"POST", body:fd});
+  status(`Indexed ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}`); refreshDocs();
+});
+
+$("addUrl").onclick = () => run($("addUrl"), async () => {
+  const url = $("url").value.trim(); if (!url) return;
+  status("Fetching page...");
+  const r = await api("/api/documents/url", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
+  status(`Indexed ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}`); $("url").value = ""; refreshDocs();
+});
+
+function bubble(cls, text) {
+  const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text;
+  $("chat").append(d); return d;
+}
+
+$("askForm").onsubmit = e => { e.preventDefault(); const btn = e.submitter; run(btn, async () => {
+  const q = $("question").value.trim(); if (!q) return;
+  bubble("q", q); $("question").value = "";
+  const a = bubble("a", "Thinking...");
+  try {
+    const r = await api("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question:q})});
+    a.textContent = r.answer;
+    if (r.sources.length) {
+      const s = document.createElement("div"); s.className = "src";
+      s.textContent = r.sources.map(x => `[${x.n}] ${x.source}${x.page ? ", p. " + x.page : ""}`).join("   ");
+      a.append(s);
+    }
+  } catch (err) { a.textContent = "Error: " + err.message; }
+}); };
+
+refreshDocs();
+</script>
+</body>
+</html>

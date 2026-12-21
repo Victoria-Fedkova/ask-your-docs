@@ -1,0 +1,120 @@
+# Ask Your Docs
+
+Chat with your PDFs and web pages. Upload a document or paste a URL, ask a question in plain
+English, and get a short answer that cites the exact passages (and PDF pages) it came from.
+
+Built with **Python, FastAPI, OpenAI and a vector search index**. Runs locally or in Docker,
+and works without an API key in an offline demo mode.
+
+![Screenshot](docs/screenshot.png)
+
+## What it does
+
+- **Upload PDF, TXT or Markdown files**, or **add any web page by URL**. Text is extracted,
+  cleaned (menus, scripts and footers are dropped from HTML) and split into overlapping chunks.
+- **Semantic search**: chunks are embedded with OpenAI embeddings and ranked by cosine similarity.
+- **Grounded answers**: the top passages go to the chat model with instructions to answer only
+  from them and cite `[1]`, `[2]`. If nothing relevant is found, it says so instead of guessing.
+- **Sources you can check**: every answer returns file name or URL, PDF page number,
+  similarity score and an excerpt.
+- **Persistent index**: documents survive restarts. Re-uploading a file replaces the old copy.
+- **REST API with OpenAPI docs** at `/docs`, plus a small web UI at `/`.
+
+## Quick start
+
+```bash
+git clone <this-repo> && cd ask-your-docs
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # add your OPENAI_API_KEY
+uvicorn app.main:app --reload
+```
+
+Open http://localhost:8000. Without `OPENAI_API_KEY` the app still runs: it uses a local
+keyword-hashing embedder and returns the best matching passage instead of a generated answer.
+
+### Docker
+
+```bash
+docker build -t ask-your-docs .
+docker run -p 8000:8000 --env-file .env -v ayd-data:/data ask-your-docs
+```
+
+## API
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| `POST` | `/api/documents/upload` | multipart `file` (.pdf, .txt, .md) | `{source, chunks}` |
+| `POST` | `/api/documents/url` | `{"url": "https://..."}` | `{source, chunks}` |
+| `GET` | `/api/documents` | | list of sources with chunk counts |
+| `DELETE` | `/api/documents?source=...` | | `{removed_chunks}` |
+| `POST` | `/api/ask` | `{"question": "..."}` | `{answer, sources[]}` |
+| `GET` | `/api/health` | | provider and index size |
+
+```bash
+curl -F file=@handbook.pdf localhost:8000/api/documents/upload
+curl -H 'content-type: application/json' \
+     -d '{"question": "How many vacation days do employees get?"}' \
+     localhost:8000/api/ask
+```
+
+```json
+{
+  "answer": "Employees get 24 paid vacation days per year [1].",
+  "sources": [
+    {"n": 1, "source": "handbook.pdf", "page": 2, "score": 0.83, "excerpt": "Vacation policy: ..."}
+  ]
+}
+```
+
+## How it works
+
+```
+PDF / URL ──► loaders.py ──► chunking.py ──► llm.embed() ──► store.py (numpy index on disk)
+                                                                   │
+question ──► llm.embed() ──► top-k cosine search ──────────────────┘
+                                    │
+                                    ▼
+                    llm.answer(question, passages) ──► answer + cited sources
+```
+
+| File | Role |
+|---|---|
+| `app/loaders.py` | PDF (per page), text and HTML extraction |
+| `app/chunking.py` | Overlapping chunks that break on paragraphs and sentences |
+| `app/llm.py` | `OpenAIProvider` (embeddings + chat) and `OfflineProvider` |
+| `app/store.py` | Thread-safe vector store persisted as `chunks.json` + `vectors.npy` |
+| `app/rag.py` | Ingest and question-answering pipeline |
+| `app/main.py` | FastAPI routes and the web UI |
+
+The store is intentionally simple and handles thousands of chunks in memory. For larger
+collections, replace it with pgvector, Qdrant or Chroma behind the same `add` / `search`
+interface. The provider interface makes it easy to switch to another LLM vendor.
+
+## Configuration
+
+All settings come from environment variables or `.env`:
+
+| Variable | Default | |
+|---|---|---|
+| `OPENAI_API_KEY` | none | Enables OpenAI; offline mode without it |
+| `CHAT_MODEL` | `gpt-4o-mini` | Model that writes answers |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | Model for vectors |
+| `DATA_DIR` | `./data` | Where the index is saved |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `900` / `150` | Characters per chunk / shared between chunks |
+| `TOP_K` | `4` | Passages sent to the model |
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+22 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), retrieval, persistence,
+the OpenAI provider (with a fake client, so no key or network is needed) and the API end to end.
+CI runs them on every push via GitHub Actions.
+
+## License
+
+MIT
