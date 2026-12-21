@@ -7,7 +7,7 @@ Built with **Python, FastAPI, OpenAI and a vector search index**. Runs locally o
 works without an API key in an offline mode, and has a public demo mode with per-visitor
 sessions and usage limits.
 
-**Live demo:** <add Render URL> (free instance: the first load after a quiet period takes about a minute)
+**Live demo:** https://ask-your-docs-i65o.onrender.com (free instance: the first load after a quiet period takes about a minute)
 
 ![Screenshot](docs/screenshot.png)
 
