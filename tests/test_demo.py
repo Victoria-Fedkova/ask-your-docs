@@ -89,3 +89,23 @@ def test_private_addresses_are_refused():
     for host in ["127.0.0.1", "localhost", "10.0.0.5", "169.254.169.254"]:
         with pytest.raises(LoaderError):
             assert_public_host(host)
+
+
+class BrokenProvider(OfflineProvider):
+    name = "openai"
+
+    def embed(self, texts):
+        from openai import APIConnectionError
+        import httpx
+        raise APIConnectionError(request=httpx.Request("POST", "https://api.openai.com"))
+
+
+def test_service_stays_up_when_ai_provider_fails(settings, monkeypatch):
+    demo = DemoSessions(BrokenProvider(), settings)
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    monkeypatch.setattr(main, "_demo", demo)
+    client = TestClient(main.app)
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/documents").json() == []  # sample could not be indexed, but no crash
+    r = client.post("/api/documents/upload", files={"file": ("a.txt", b"hello there", "text/plain")})
+    assert r.status_code == 503 and "temporarily unavailable" in r.json()["detail"]

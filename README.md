@@ -140,7 +140,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-30 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), SSRF protection,
+31 tests cover chunking, PDF/HTML loading (with a mocked HTTP transport), SSRF protection,
 retrieval, persistence, demo sessions and rate limits, the OpenAI provider (with a fake client,
 so no key or network is needed) and the API end to end.
 CI runs them on every push via GitHub Actions.

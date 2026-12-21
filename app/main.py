@@ -1,10 +1,12 @@
 """FastAPI app: upload documents, add web pages, ask questions."""
+import logging
 import secrets
 from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from .config import get_settings
@@ -14,6 +16,7 @@ from .loaders import LoaderError, load_upload, load_url
 from .rag import RagService
 from .store import VectorStore
 
+log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 SESSION_COOKIE = "ayd_session"
 
@@ -79,16 +82,23 @@ def _limit(exc: LimitExceeded) -> HTTPException:
     return HTTPException(429, str(exc))
 
 
+@app.exception_handler(OpenAIError)
+def ai_unavailable(request: Request, exc: OpenAIError):
+    log.warning("AI provider error: %s", exc)
+    return JSONResponse(status_code=503, content={"detail": "The AI service is temporarily unavailable. Please try again later."})
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC / "index.html")
 
 
 @app.get("/api/health")
-def health(svc: RagService = Depends(get_service), demo: DemoSessions | None = Depends(get_demo)):
+def health():
+    """Liveness check. Never calls the AI provider, so the service stays up if it is down."""
     s = get_settings()
-    info = {"status": "ok", "provider": svc.provider.name, "chunks": len(svc.store), "demo": demo is not None}
-    if demo is not None:
+    info = {"status": "ok", "provider": "openai" if s.openai_api_key else "offline", "demo": s.demo_mode}
+    if s.demo_mode:
         info["limits"] = {"documents": s.demo_max_documents, "questions_per_hour": s.demo_questions_per_hour,
                           "upload_mb": s.demo_max_upload_mb}
     return info

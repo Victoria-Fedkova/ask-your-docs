@@ -1,4 +1,5 @@
 """Per-visitor sessions and usage limits for the public demo."""
+import logging
 import threading
 import time
 from collections import defaultdict, deque
@@ -12,6 +13,8 @@ from .llm import Provider
 from .loaders import load_upload
 from .rag import RagService
 from .store import VectorStore
+
+log = logging.getLogger(__name__)
 
 SAMPLE = Path(__file__).parent / "samples" / "sample-handbook.md"
 
@@ -56,8 +59,11 @@ class DemoSessions:
             sess = self._sessions.get(session_id)
             if sess is None:
                 store = VectorStore()
-                chunks, vectors = self._sample_index()
-                store.add(list(chunks), vectors.copy())
+                try:
+                    chunks, vectors = self._sample_index()
+                    store.add(list(chunks), vectors.copy())
+                except Exception:  # the AI provider is down: start empty, retry for the next session
+                    log.exception("Could not index the sample document")
                 sess = _Session(RagService(self.provider, store, self.s.chunk_size,
                                            self.s.chunk_overlap, self.s.top_k), now)
                 self._sessions[session_id] = sess
