@@ -64,6 +64,7 @@ can't run up the OpenAI bill:
 | `DEMO_QUESTIONS_PER_HOUR` | `20` |
 | `DEMO_DAILY_QUESTION_CAP` | `300` |
 | `DEMO_SESSION_TTL_MINUTES` | `60` |
+| `DEMO_MAX_SESSIONS` | `200` (least recently used are dropped) |
 
 | `TRUSTED_PROXY_HOPS` | `0` |
 

@@ -108,3 +108,13 @@ def test_service_stays_up_when_ai_provider_fails(settings):
     assert client.get("/api/documents").json() == []  # sample could not be indexed, but no crash
     r = client.post("/api/documents/upload", files={"file": ("a.txt", b"hello there", "text/plain")})
     assert r.status_code == 503 and "temporarily unavailable" in r.json()["detail"]
+
+
+def test_session_count_is_capped(settings):
+    settings.demo_max_sessions = 2
+    demo = DemoSessions(OfflineProvider(), settings)
+    demo.get("a")
+    demo.get("b")
+    demo.get("a")  # a is now the most recently used
+    demo.get("c")  # evicts b, the least recently used
+    assert set(demo._sessions) == {"a", "c"}

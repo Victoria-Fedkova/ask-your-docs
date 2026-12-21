@@ -2,7 +2,7 @@
 import logging
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,9 +36,9 @@ class DemoSessions:
         self.provider = provider
         self.s = settings
         self.clock = clock
-        self._sessions: dict[str, _Session] = {}
-        self._questions: dict[str, deque] = defaultdict(deque)
-        self._day = (None, 0)  # (day number, questions asked that day)
+        self._sessions: OrderedDict[str, _Session] = OrderedDict()  # least recently used first
+        self._questions: defaultdict[str, deque[float]] = defaultdict(deque)
+        self._day: tuple[int | None, int] = (None, 0)  # (day number, questions asked that day)
         self._lock = threading.Lock()
         self._sample: tuple[list[Chunk], np.ndarray] | None = None
 
@@ -54,10 +54,13 @@ class DemoSessions:
         now = self.clock()
         with self._lock:
             ttl = self.s.demo_session_ttl_minutes * 60
-            for sid in [k for k, v in self._sessions.items() if now - v.last_seen > ttl]:
-                del self._sessions[sid]
+            while self._sessions and now - next(iter(self._sessions.values())).last_seen > ttl:
+                self._sessions.popitem(last=False)
             sess = self._sessions.get(session_id)
             if sess is None:
+                # Every cookie-less request starts a session, so cap them to bound memory.
+                while len(self._sessions) >= self.s.demo_max_sessions:
+                    self._sessions.popitem(last=False)
                 store = VectorStore()
                 try:
                     chunks, vectors = self._sample_index()
@@ -68,6 +71,7 @@ class DemoSessions:
                                            self.s.chunk_overlap, self.s.top_k), now)
                 self._sessions[session_id] = sess
             sess.last_seen = now
+            self._sessions.move_to_end(session_id)
             return sess.service
 
     def check_document_limit(self, service: RagService, source: str) -> None:
@@ -83,6 +87,9 @@ class DemoSessions:
         with self._lock:
             if self._day[0] != day:
                 self._day = (day, 0)
+                # Once a day, forget visitors with no questions in the last hour.
+                for key in [k for k, q in self._questions.items() if not q or now - q[-1] > 3600]:
+                    del self._questions[key]
             if self._day[1] >= self.s.demo_daily_question_cap:
                 raise LimitExceeded("The demo has reached its daily limit. Please try again tomorrow.")
             for key in keys:

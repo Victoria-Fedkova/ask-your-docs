@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     demo_questions_per_hour: int = 20
     demo_daily_question_cap: int = 300
     demo_session_ttl_minutes: int = 60
+    demo_max_sessions: int = 200  # oldest idle sessions are dropped beyond this
 
 
 @lru_cache
